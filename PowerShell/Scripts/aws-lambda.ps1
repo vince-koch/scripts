@@ -482,6 +482,6 @@ function Main {
     }
     if ($results | Where-Object Status -eq "FAILED") { exit 1 }
 }
-    
+
 
 Main

@@ -16,40 +16,51 @@ function Clear-DotNetArtifacts {
     )
 
     $rootPath = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path
-    $items = @(Get-ChildItem -LiteralPath $rootPath -Recurse -Force -ErrorAction SilentlyContinue)
-    $projectFiles = @($items | Where-Object { -not $_.PSIsContainer -and $_.Extension -eq '.csproj' })
-    $solutionFiles = @($items | Where-Object { -not $_.PSIsContainer -and $_.Extension -in '.sln', '.slnx' })
     $targets = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $skip = [System.Collections.Generic.HashSet[string]]::new([string[]]('bin', 'obj', '.git', 'node_modules'), [System.StringComparer]::OrdinalIgnoreCase)
+    $pending = [System.Collections.Generic.Stack[System.IO.DirectoryInfo]]::new()
+    $pending.Push([System.IO.DirectoryInfo]::new($rootPath))
 
-    foreach ($file in $solutionFiles) {
-        foreach ($name in '.vs', '.vscode', 'build') {
-            $candidate = Join-Path $file.DirectoryName $name
-            if ([System.IO.Directory]::Exists($candidate)) { [void]$targets.Add($candidate) }
+    # Single pass, one listing per directory, pruning directories that never contain projects.
+    while ($pending.Count -gt 0) {
+        $dir = $pending.Pop()
+        $subDirs = [System.Collections.Generic.List[string]]::new()
+        $hasFiles = $false
+        $hasProject = $false
+        $hasSolution = $false
+        try {
+            foreach ($entry in $dir.EnumerateFileSystemInfos()) {
+                if ($entry -is [System.IO.DirectoryInfo]) {
+                    $subDirs.Add($entry.Name)
+                    if (-not ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and -not $skip.Contains($entry.Name)) {
+                        $pending.Push($entry)
+                    }
+                }
+                else {
+                    $hasFiles = $true
+                    if ($entry.Extension -eq '.csproj') { $hasProject = $true }
+                    elseif ($entry.Extension -in '.sln', '.slnx') { $hasSolution = $true }
+                }
+            }
+        }
+        catch { continue }
+
+        if ($hasSolution) {
+            foreach ($name in '.vs', '.vscode', 'build') {
+                if ($subDirs -contains $name) { [void]$targets.Add((Join-Path $dir.FullName $name)) }
+            }
+        }
+        if ($hasProject) {
+            foreach ($name in 'bin', 'obj') {
+                if ($subDirs -contains $name) { [void]$targets.Add((Join-Path $dir.FullName $name)) }
+            }
+        }
+        if (-not $hasFiles -and $subDirs.Count -eq 2 -and
+            -not ($dir.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and
+            $subDirs -contains 'bin' -and $subDirs -contains 'obj') {
+            [void]$targets.Add($dir.FullName)
         }
     }
-    foreach ($file in $projectFiles) {
-        foreach ($name in 'bin', 'obj') {
-            $candidate = Join-Path $file.DirectoryName $name
-            if ([System.IO.Directory]::Exists($candidate)) { [void]$targets.Add($candidate) }
-        }
-    }
-
-    $directories = @(
-        Get-Item -LiteralPath $rootPath
-        $items | Where-Object PSIsContainer
-    )
-    foreach ($directory in $directories) {
-        if ($directory.Name -in 'bin', 'obj') { continue }
-        if ($directory.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { continue }
-        $children = @(Get-ChildItem -LiteralPath $directory.FullName -Force -ErrorAction SilentlyContinue)
-        $childNames = @($children | ForEach-Object Name | Sort-Object)
-        if ($children.Count -eq 2 -and
-            -not ($children | Where-Object { -not $_.PSIsContainer }) -and
-            $childNames[0] -eq 'bin' -and $childNames[1] -eq 'obj') {
-            [void]$targets.Add($directory.FullName)
-        }
-    }
-
     if ($targets.Count -eq 0) {
         Write-Host 'No .NET build artifacts found.' -ForegroundColor DarkGray
         return
