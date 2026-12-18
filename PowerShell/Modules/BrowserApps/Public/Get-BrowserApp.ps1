@@ -11,7 +11,7 @@ function Get-BrowserApp {
     .EXAMPLE
         Get-BrowserApp
     .EXAMPLE
-        Get-BrowserApp pipe-*
+        Get-BrowserApp delimited-file-viewer
     #>
     [CmdletBinding()]
     param(

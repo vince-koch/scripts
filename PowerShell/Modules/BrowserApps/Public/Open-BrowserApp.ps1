@@ -11,7 +11,7 @@ function Open-BrowserApp {
     .EXAMPLE
         Open-BrowserApp jsonl-editor
     .EXAMPLE
-        Get-BrowserApp -Name pipe-* | Open-BrowserApp
+        Get-BrowserApp -Name delimited-file-viewer | Open-BrowserApp
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
