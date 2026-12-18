@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pipe-Delimited File Viewer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f0f2f5;
+      color: #222;
+      min-height: 100vh;
+      padding: 32px 24px;
+    }
+
+    h1 {
+      font-size: 1.4rem;
+      font-weight: 600;
+      margin-bottom: 20px;
+      color: #111;
+    }
+
+    /* Drop Zone */
+    #drop-zone {
+      border: 2.5px dashed #a0aec0;
+      border-radius: 12px;
+      background: #fff;
+      padding: 56px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      max-width: 700px;
+      margin: 0 auto 28px;
+    }
+
+    #drop-zone.dragover {
+      border-color: #4f46e5;
+      background: #eef2ff;
+    }
+
+    #drop-zone svg {
+      display: block;
+      margin: 0 auto 14px;
+      color: #a0aec0;
+    }
+
+    #drop-zone p {
+      font-size: 1rem;
+      color: #718096;
+    }
+
+    #drop-zone p strong {
+      color: #4f46e5;
+    }
+
+    #drop-zone input[type="file"] {
+      display: none;
+    }
+
+    /* Meta bar */
+    #meta-bar {
+      display: none;
+      max-width: 700px;
+      margin: 0 auto 16px;
+      padding: 10px 14px;
+      background: #eef2ff;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      color: #4338ca;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    #meta-bar span { font-weight: 600; }
+
+    #clear-btn {
+      margin-left: auto;
+      background: none;
+      border: 1px solid #818cf8;
+      color: #4f46e5;
+      border-radius: 6px;
+      padding: 3px 10px;
+      cursor: pointer;
+      font-size: 0.8rem;
+    }
+
+    #clear-btn:hover { background: #e0e7ff; }
+
+    /* Controls */
+    #controls {
+      display: none;
+      max-width: 700px;
+      margin: 0 auto 14px;
+      gap: 10px;
+      align-items: center;
+    }
+
+    #controls input[type="search"] {
+      flex: 1;
+      padding: 8px 12px;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      outline: none;
+    }
+
+    #controls input[type="search"]:focus { border-color: #4f46e5; }
+
+    /* Table wrapper */
+    #table-wrap {
+      max-width: 100%;
+      overflow-x: auto;
+      border-radius: 10px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.10);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      font-size: 0.875rem;
+    }
+
+    thead th {
+      position: sticky;
+      top: 0;
+      background: #4f46e5;
+      color: #fff;
+      padding: 11px 14px;
+      text-align: left;
+      white-space: nowrap;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    thead th:hover { background: #4338ca; }
+
+    thead th .sort-icon {
+      display: inline-block;
+      margin-left: 5px;
+      opacity: 0.6;
+      font-size: 0.75rem;
+    }
+
+    tbody tr:nth-child(even) { background: #f8f9fb; }
+    tbody tr:hover { background: #eef2ff; }
+
+    tbody td {
+      padding: 9px 14px;
+      border-bottom: 1px solid #e9ecef;
+      white-space: nowrap;
+      max-width: 320px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Row counter */
+    #row-count {
+      text-align: right;
+      font-size: 0.8rem;
+      color: #888;
+      margin-top: 8px;
+      max-width: 100%;
+    }
+
+    /* Error */
+    #error-msg {
+      display: none;
+      max-width: 700px;
+      margin: 0 auto;
+      background: #fff5f5;
+      border: 1px solid #fc8181;
+      color: #c53030;
+      border-radius: 8px;
+      padding: 12px 16px;
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+
+<h1>📋 Pipe-Delimited File Viewer</h1>
+
+<div id="drop-zone">
+  <svg width="48" height="48" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.4">
+    <path stroke-linecap="round" stroke-linejoin="round"
+      d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+  </svg>
+  <p><strong>Drop your file here</strong> or click to browse</p>
+  <p style="margin-top:6px; font-size:0.8rem;">Pipe-delimited (.txt, .csv, .psv, or any text file)</p>
+  <input type="file" id="file-input" accept="*/*">
+</div>
+
+<div id="error-msg"></div>
+
+<div id="meta-bar" style="display:none;">
+  <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+    <path stroke-linecap="round" stroke-linejoin="round"
+      d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414A1 1 0 0121 9.414V19a2 2 0 01-2 2z"/>
+  </svg>
+  <span id="file-name"></span>
+  &nbsp;·&nbsp;
+  <span id="col-count"></span>
+  &nbsp;·&nbsp;
+  <span id="total-rows"></span>
+  <button id="clear-btn">✕ Clear</button>
+</div>
+
+<div id="controls" style="display:none; display:flex;">
+  <input type="search" id="search-box" placeholder="🔍  Filter rows…">
+</div>
+
+<div id="table-wrap"></div>
+<div id="row-count"></div>
+
+<script>
+  const dropZone   = document.getElementById('drop-zone');
+  const fileInput  = document.getElementById('file-input');
+  const tableWrap  = document.getElementById('table-wrap');
+  const metaBar    = document.getElementById('meta-bar');
+  const controls   = document.getElementById('controls');
+  const searchBox  = document.getElementById('search-box');
+  const errorMsg   = document.getElementById('error-msg');
+  const rowCountEl = document.getElementById('row-count');
+  const clearBtn   = document.getElementById('clear-btn');
+
+  let allRows   = [];   // [ [col, col, ...], ... ]  (excludes header)
+  let headers   = [];
+  let sortCol   = -1;
+  let sortAsc   = true;
+
+  // ── Drag & Drop ──────────────────────────────────────────────────
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+  dropZone.addEventListener('dragleave', ()  => dropZone.classList.remove('dragover'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    const file = e.dataTransfer.files[0];
+    if (file) readFile(file);
+  });
+
+  dropZone.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => { if (fileInput.files[0]) readFile(fileInput.files[0]); });
+
+  clearBtn.addEventListener('click', reset);
+
+  // ── Read & Parse ─────────────────────────────────────────────────
+  function readFile(file) {
+    const reader = new FileReader();
+    reader.onload = e => parseAndRender(e.target.result, file.name, file.size);
+    reader.onerror = () => showError('Could not read the file.');
+    reader.readAsText(file);
+  }
+
+  function parseAndRender(text, filename, filesize) {
+    hideError();
+
+    const lines = text.split(/\r?\n/).filter(l => l.trim() !== '');
+    if (lines.length === 0) { showError('The file appears to be empty.'); return; }
+
+    // Detect delimiter — prefer | but fall back to , or \t
+    const sample = lines[0];
+    let delim = '|';
+    if (!sample.includes('|')) {
+      if (sample.includes('\t')) delim = '\t';
+      else if (sample.includes(',')) delim = ',';
+    }
+
+    const parsed = lines.map(l => l.split(delim));
+
+    headers = parsed[0].map(h => h.trim());
+    allRows = parsed.slice(1).map(r => {
+      // Pad / trim to header length
+      const out = [];
+      for (let i = 0; i < headers.length; i++) out.push((r[i] ?? '').trim());
+      return out;
+    });
+
+    // Meta bar
+    document.getElementById('file-name').textContent = filename;
+    document.getElementById('col-count').textContent = headers.length + ' columns';
+    document.getElementById('total-rows').textContent = allRows.length.toLocaleString() + ' rows';
+    metaBar.style.display = 'flex';
+    controls.style.display = 'flex';
+    dropZone.style.display = 'none';
+
+    sortCol = -1; sortAsc = true;
+    searchBox.value = '';
+    renderTable(allRows);
+  }
+
+  // ── Render ────────────────────────────────────────────────────────
+  function renderTable(rows) {
+    if (rows.length === 0) {
+      tableWrap.innerHTML = '<p style="padding:20px;color:#888;">No rows match the filter.</p>';
+      rowCountEl.textContent = '';
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    const table = document.createElement('table');
+
+    // Header
+    const thead = table.createTHead();
+    const hr = thead.insertRow();
+    headers.forEach((h, i) => {
+      const th = document.createElement('th');
+      const icon = sortCol === i ? (sortAsc ? ' ▲' : ' ▼') : ' ⇅';
+      th.innerHTML = escHtml(h) + `<span class="sort-icon">${icon}</span>`;
+      th.addEventListener('click', () => sortBy(i));
+      hr.appendChild(th);
+    });
+
+    // Body
+    const tbody = table.createTBody();
+    rows.forEach(row => {
+      const tr = tbody.insertRow();
+      row.forEach(cell => {
+        const td = tr.insertCell();
+        td.textContent = cell;
+        td.title = cell;   // full value on hover
+      });
+    });
+
+    frag.appendChild(table);
+    tableWrap.innerHTML = '';
+    tableWrap.appendChild(frag);
+    rowCountEl.textContent = `Showing ${rows.length.toLocaleString()} of ${allRows.length.toLocaleString()} rows`;
+  }
+
+  // ── Sort ──────────────────────────────────────────────────────────
+  function sortBy(col) {
+    if (sortCol === col) sortAsc = !sortAsc;
+    else { sortCol = col; sortAsc = true; }
+
+    const filtered = getFiltered();
+    filtered.sort((a, b) => {
+      const av = a[col], bv = b[col];
+      const an = parseFloat(av), bn = parseFloat(bv);
+      if (!isNaN(an) && !isNaN(bn)) return sortAsc ? an - bn : bn - an;
+      return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
+    });
+    renderTable(filtered);
+  }
+
+  // ── Filter ────────────────────────────────────────────────────────
+  searchBox.addEventListener('input', () => renderTable(getFiltered()));
+
+  function getFiltered() {
+    const q = searchBox.value.toLowerCase();
+    if (!q) return [...allRows];
+    return allRows.filter(row => row.some(cell => cell.toLowerCase().includes(q)));
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────────
+  function reset() {
+    allRows = []; headers = [];
+    tableWrap.innerHTML = '';
+    rowCountEl.textContent = '';
+    metaBar.style.display = 'none';
+    controls.style.display = 'none';
+    dropZone.style.display = '';
+    fileInput.value = '';
+    hideError();
+  }
+
+  function showError(msg) { errorMsg.style.display = 'block'; errorMsg.textContent = '⚠️ ' + msg; }
+  function hideError()    { errorMsg.style.display = 'none'; }
+
+  function escHtml(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+</script>
+</body>
+</html>

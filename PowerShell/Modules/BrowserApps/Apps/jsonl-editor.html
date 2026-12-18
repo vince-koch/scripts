@@ -1,0 +1,1232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JSONL Editor</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #1e1e1e;
+      --surface: #252526;
+      --surface2: #2d2d30;
+      --border: #3e3e42;
+      --accent: #007acc;
+      --accent-hover: #1a8ad4;
+      --text: #d4d4d4;
+      --text-dim: #858585;
+      --text-bright: #ffffff;
+      --error: #f44747;
+      --success: #4ec9b0;
+      --warn: #dcdcaa;
+      --string: #ce9178;
+      --number: #b5cea8;
+      --bool: #569cd6;
+      --null: #569cd6;
+      --key: #9cdcfe;
+      --selected-row: #094771;
+      --hover-row: #2a2d2e;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Toolbar ── */
+    #toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      background: var(--surface2);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    #toolbar h1 { font-size: 14px; font-weight: 600; color: var(--text-bright); margin-right: 4px; }
+
+    .btn {
+      padding: 4px 12px;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn.primary:hover { background: var(--accent-hover); }
+    .btn.danger { border-color: var(--error); }
+    .btn.danger:hover { background: var(--error); border-color: var(--error); }
+    .btn:disabled { opacity: 0.4; cursor: default; }
+    .btn:disabled:hover { background: var(--surface); color: var(--text); border-color: var(--border); }
+
+    #file-info { font-size: 12px; color: var(--text-dim); margin-left: 4px; }
+    #record-count { font-size: 12px; color: var(--text-dim); }
+
+    .sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
+    .spacer { flex: 1; }
+
+    /* ── Main layout ── */
+    #main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── Left panel: record list ── */
+    #list-panel {
+      width: 240px;
+      min-width: 120px;
+      max-width: 480px;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      background: var(--surface);
+      flex-shrink: 0;
+      position: relative;
+    }
+
+    #list-header {
+      padding: 6px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--text-dim);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    #search-box {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 12px;
+      padding: 4px 8px;
+      border-radius: 3px;
+      outline: none;
+    }
+    #search-box:focus { border-color: var(--accent); }
+
+    #record-list {
+      flex: 1;
+      overflow-y: auto;
+      list-style: none;
+    }
+
+    #record-list li {
+      padding: 6px 10px;
+      font-size: 12px;
+      font-family: 'Cascadia Code', 'Consolas', monospace;
+      cursor: pointer;
+      border-bottom: 1px solid transparent;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--text-dim);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    #record-list li:hover { background: var(--hover-row); color: var(--text); }
+    #record-list li.selected { background: var(--selected-row); color: var(--text-bright); }
+    #record-list li.has-error { color: var(--error); }
+    #record-list li .line-num {
+      font-size: 10px;
+      color: var(--text-dim);
+      min-width: 28px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+    #record-list li.selected .line-num { color: #aaa; }
+    #record-list li .preview { overflow: hidden; text-overflow: ellipsis; }
+
+    /* resize handle */
+    #resize-handle {
+      position: absolute;
+      right: -3px;
+      top: 0; bottom: 0;
+      width: 6px;
+      cursor: col-resize;
+      z-index: 10;
+    }
+    #resize-handle:hover, #resize-handle.dragging { background: var(--accent); opacity: 0.5; }
+
+    /* ── Right panel: views ── */
+    #right-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Tab bar */
+    #tab-bar {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface2);
+      flex-shrink: 0;
+    }
+
+    .tab {
+      padding: 7px 16px;
+      font-size: 12px;
+      cursor: pointer;
+      color: var(--text-dim);
+      border-bottom: 2px solid transparent;
+      user-select: none;
+    }
+    .tab:hover { color: var(--text); }
+    .tab.active { color: var(--text-bright); border-bottom-color: var(--accent); }
+
+    /* Tab content */
+    #tab-content {
+      flex: 1;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .tab-pane {
+      display: none;
+      width: 100%;
+      height: 100%;
+      overflow: auto;
+    }
+    .tab-pane.active { display: flex; flex-direction: column; }
+
+    /* ── Raw text view ── */
+    #raw-editor {
+      flex: 1;
+      font-family: 'Cascadia Code', 'Consolas', monospace;
+      font-size: 13px;
+      background: var(--bg);
+      color: var(--text);
+      border: none;
+      outline: none;
+      padding: 12px 16px;
+      resize: none;
+      line-height: 1.6;
+      tab-size: 2;
+      white-space: pre;
+      overflow: auto;
+    }
+
+    /* ── Pretty view ── */
+    #pretty-container {
+      flex: 1;
+      overflow: auto;
+      padding: 12px 16px;
+      background: var(--bg);
+    }
+    #pretty-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    #record-nav {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+    }
+    #record-nav input {
+      width: 52px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      text-align: center;
+      font-size: 12px;
+      padding: 2px 4px;
+      border-radius: 3px;
+      outline: none;
+    }
+    #record-nav input:focus { border-color: var(--accent); }
+    #record-nav .of-label { color: var(--text-dim); }
+
+    pre#pretty-json {
+      font-family: 'Cascadia Code', 'Consolas', monospace;
+      font-size: 13px;
+      line-height: 1.7;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    /* JSON syntax colours */
+    .j-key    { color: var(--key); }
+    .j-string { color: var(--string); }
+    .j-number { color: var(--number); }
+    .j-bool   { color: var(--bool); }
+    .j-null   { color: var(--null); }
+    .j-punct  { color: var(--text-dim); }
+
+    /* ── Tree view ── */
+    #tree-container {
+      flex: 1;
+      overflow: auto;
+      padding: 10px 16px;
+      background: var(--bg);
+    }
+    .tree-node { font-family: 'Cascadia Code', 'Consolas', monospace; font-size: 12.5px; line-height: 1.8; }
+    .tree-row {
+      display: flex;
+      align-items: baseline;
+      gap: 4px;
+      cursor: default;
+      border-radius: 3px;
+      padding: 1px 4px;
+      white-space: nowrap;
+    }
+    .tree-row:hover { background: var(--hover-row); }
+    .tree-toggle {
+      cursor: pointer;
+      user-select: none;
+      width: 14px;
+      text-align: center;
+      color: var(--text-dim);
+      font-size: 10px;
+      flex-shrink: 0;
+    }
+    .tree-toggle:hover { color: var(--text-bright); }
+    .tree-spacer { width: 14px; flex-shrink: 0; }
+    .tree-key { color: var(--key); }
+    .tree-colon { color: var(--text-dim); margin-right: 2px; }
+    .tree-string { color: var(--string); }
+    .tree-number { color: var(--number); }
+    .tree-bool { color: var(--bool); }
+    .tree-null { color: var(--null); }
+    .tree-summary { color: var(--text-dim); font-size: 11px; margin-left: 4px; }
+    .tree-children { margin-left: 20px; }
+    .tree-children.collapsed { display: none; }
+
+    /* editable value */
+    .tree-value[contenteditable=true] {
+      outline: 1px solid var(--accent);
+      border-radius: 2px;
+      padding: 0 3px;
+      min-width: 20px;
+      display: inline-block;
+    }
+    .tree-value.editing { background: #0d2537; }
+
+    /* ── Inline editor view ── */
+    #inline-editor-container {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    #inline-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    #inline-status {
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+    #inline-status.error { color: var(--error); }
+    #inline-status.ok { color: var(--success); }
+
+    #inline-editor {
+      flex: 1;
+      font-family: 'Cascadia Code', 'Consolas', monospace;
+      font-size: 13px;
+      background: var(--bg);
+      color: var(--text);
+      border: none;
+      outline: none;
+      padding: 12px 16px;
+      resize: none;
+      line-height: 1.6;
+      tab-size: 2;
+      overflow: auto;
+    }
+    #inline-editor.has-error { border-top: 2px solid var(--error); }
+
+    /* ── Empty / welcome state ── */
+    #welcome {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      flex: 1;
+      color: var(--text-dim);
+    }
+    #welcome h2 { font-size: 18px; color: var(--text); }
+    #welcome p  { font-size: 13px; text-align: center; max-width: 360px; line-height: 1.7; }
+
+    /* ── Status bar ── */
+    #statusbar {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 3px 12px;
+      font-size: 11px;
+      color: var(--text-dim);
+      background: var(--accent);
+      color: #fff;
+      flex-shrink: 0;
+    }
+    #statusbar span { opacity: 0.85; }
+    #statusbar #sb-error { color: #ffb3b3; font-weight: 600; }
+
+    /* scrollbars */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: var(--surface); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #555; }
+
+    /* drop overlay */
+    #drop-overlay {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(0,122,204,0.18);
+      border: 3px dashed var(--accent);
+      z-index: 999;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      color: var(--text-bright);
+      pointer-events: none;
+    }
+    #drop-overlay.active { display: flex; }
+  </style>
+</head>
+<body>
+
+<div id="drop-overlay">Drop JSONL file here</div>
+
+<!-- Toolbar -->
+<div id="toolbar">
+  <h1>JSONL Editor</h1>
+  <div class="sep"></div>
+  <button class="btn primary" id="btn-open">Open File</button>
+  <button class="btn" id="btn-save" disabled>Save</button>
+  <button class="btn" id="btn-save-as" disabled>Save As…</button>
+  <button class="btn" id="btn-new-record" disabled>+ Record</button>
+  <button class="btn danger" id="btn-delete-record" disabled>Delete Record</button>
+  <div class="sep"></div>
+  <span id="file-info">No file loaded</span>
+  <div class="spacer"></div>
+  <span id="record-count"></span>
+  <input type="file" id="file-input" accept=".jsonl,.ndjson,.json,.txt" style="display:none" />
+</div>
+
+<!-- Main -->
+<div id="main">
+
+  <!-- Left: record list -->
+  <div id="list-panel">
+    <div id="list-header">
+      Records
+    </div>
+    <div style="padding:6px 8px; flex-shrink:0; border-bottom:1px solid var(--border);">
+      <input id="search-box" type="text" placeholder="Search records…" title="Spaces are ignored, so a pretty-printed snippet matches compact JSONL." />
+    </div>
+    <ul id="record-list"></ul>
+    <div id="resize-handle"></div>
+  </div>
+
+  <!-- Right -->
+  <div id="right-panel">
+
+    <!-- Tab bar -->
+    <div id="tab-bar">
+      <div class="tab active" data-tab="raw">Raw</div>
+      <div class="tab" data-tab="pretty">Pretty JSON</div>
+      <div class="tab" data-tab="tree">Tree View</div>
+      <div class="tab" data-tab="edit">Edit Record</div>
+    </div>
+
+    <div id="tab-content">
+
+      <!-- RAW TAB -->
+      <div class="tab-pane active" id="pane-raw">
+        <div id="welcome">
+          <h2>JSONL Editor</h2>
+          <p>Open a <strong>.jsonl</strong> / <strong>.ndjson</strong> file, or drag &amp; drop it here.<br/>Each line is treated as a separate JSON record.</p>
+          <button class="btn primary" onclick="document.getElementById('btn-open').click()">Open File</button>
+        </div>
+        <textarea id="raw-editor" style="display:none" spellcheck="false"></textarea>
+      </div>
+
+      <!-- PRETTY TAB -->
+      <div class="tab-pane" id="pane-pretty">
+        <div id="pretty-toolbar">
+          <div id="record-nav">
+            <button class="btn" id="nav-prev">◀</button>
+            <span>Record</span>
+            <input type="number" id="nav-index" min="1" value="1" />
+            <span class="of-label">of <span id="nav-total">0</span></span>
+            <button class="btn" id="nav-next">▶</button>
+          </div>
+          <div class="spacer"></div>
+          <button class="btn" id="btn-copy-pretty">Copy JSON</button>
+        </div>
+        <div id="pretty-container">
+          <pre id="pretty-json"></pre>
+        </div>
+      </div>
+
+      <!-- TREE TAB -->
+      <div class="tab-pane" id="pane-tree">
+        <div id="pretty-toolbar" style="display:flex;align-items:center;gap:8px;padding:6px 16px;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;">
+          <button class="btn" id="tree-expand-all">Expand All</button>
+          <button class="btn" id="tree-collapse-all">Collapse All</button>
+          <div class="spacer"></div>
+          <span id="tree-path" style="font-size:12px;color:var(--text-dim);font-family:monospace;"></span>
+        </div>
+        <div id="tree-container"></div>
+      </div>
+
+      <!-- EDIT RECORD TAB -->
+      <div class="tab-pane" id="pane-edit">
+        <div id="inline-toolbar">
+          <button class="btn primary" id="btn-apply">Apply Changes</button>
+          <button class="btn" id="btn-format">Format JSON</button>
+          <button class="btn" id="btn-revert">Revert</button>
+          <div class="spacer"></div>
+          <span id="inline-status">No record selected</span>
+        </div>
+        <textarea id="inline-editor" spellcheck="false" placeholder="Select a record from the list to edit it here."></textarea>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Status bar -->
+<div id="statusbar">
+  <span id="sb-file">JSONL Editor</span>
+  <span id="sb-lines"></span>
+  <span id="sb-selected"></span>
+  <span id="sb-error"></span>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════
+//  State
+// ══════════════════════════════════════════════════
+const state = {
+  fileName: null,
+  fileHandle: null,         // File System Access API handle (if available)
+  rawLines: [],             // original line strings (may include blanks)
+  records: [],              // parsed { lineIndex, raw, parsed, error }
+  filteredIndices: [],      // indices into records[] after search
+  selectedRecord: -1,       // index into records[]
+  activeTab: 'raw',
+  dirty: false,
+};
+
+// ══════════════════════════════════════════════════
+//  DOM refs
+// ══════════════════════════════════════════════════
+const $ = id => document.getElementById(id);
+const rawEditor    = $('raw-editor');
+const recordList   = $('record-list');
+const prettyJson   = $('pretty-json');
+const treeContainer= $('tree-container');
+const inlineEditor = $('inline-editor');
+const inlineStatus = $('inline-status');
+const navIndex     = $('nav-index');
+const navTotal     = $('nav-total');
+const sbFile       = $('sb-file');
+const sbLines      = $('sb-lines');
+const sbSelected   = $('sb-selected');
+const sbError      = $('sb-error');
+const fileInfo     = $('file-info');
+const recordCount  = $('record-count');
+const welcome      = $('welcome');
+
+// ══════════════════════════════════════════════════
+//  File I/O
+// ══════════════════════════════════════════════════
+$('btn-open').addEventListener('click', () => $('file-input').click());
+$('file-input').addEventListener('change', e => {
+  if (e.target.files[0]) loadFile(e.target.files[0]);
+  e.target.value = '';
+});
+
+async function loadFile(file) {
+  const text = await file.text();
+  state.fileName = file.name;
+  state.fileHandle = null;
+  parseContent(text);
+  markClean();
+  updateFileInfo();
+}
+
+// File System Access API – Save
+$('btn-save').addEventListener('click', async () => {
+  if (!state.dirty) return;
+  const text = buildRawContent();
+  if (state.fileHandle) {
+    try {
+      const writable = await state.fileHandle.createWritable();
+      await writable.write(text);
+      await writable.close();
+      markClean();
+      return;
+    } catch(e) { /* fall through to Save As */ }
+  }
+  downloadFile(text);
+  markClean();
+});
+
+$('btn-save-as').addEventListener('click', () => {
+  downloadFile(buildRawContent());
+  markClean();
+});
+
+function downloadFile(text) {
+  const blob = new Blob([text], { type: 'application/x-ndjson' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = state.fileName || 'output.jsonl';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function buildRawContent() {
+  return rawEditor.value;
+}
+
+// ══════════════════════════════════════════════════
+//  Parsing
+// ══════════════════════════════════════════════════
+function parseContent(text) {
+  rawEditor.style.display = '';
+  welcome.style.display = 'none';
+
+  // Normalise line endings
+  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  // Remove trailing empty line that split() adds
+  if (lines.length && lines[lines.length - 1] === '') lines.pop();
+  state.rawLines = lines;
+
+  rawEditor.value = lines.join('\n');
+
+  state.records = linesToRecords(lines);
+
+  applySearch($('search-box').value);
+  selectRecord(state.records.length > 0 ? 0 : -1);
+  updateStatusBar();
+  $('btn-save').disabled = false;
+  $('btn-save-as').disabled = false;
+  $('btn-new-record').disabled = false;
+}
+
+function linesToRecords(lines) {
+  const records = [];
+  lines.forEach((line, i) => {
+    if (line.trim() === '') return;
+    records.push(makeRecord(line, i));
+  });
+  return records;
+}
+
+function makeRecord(line, lineIndex) {
+  try {
+    const parsed = JSON.parse(line);
+    const rec = { lineIndex, raw: line, parsed, error: null };
+    rec.searchText = buildSearchText(rec);
+    return rec;
+  } catch (e) {
+    const rec = { lineIndex, raw: line, parsed: null, error: e.message };
+    rec.searchText = buildSearchText(rec);
+    return rec;
+  }
+}
+
+// Raw JSONL is usually compact (`"internalId":4`) while Pretty / Edit show
+// `"internalId": 4`. Collapse whitespace so either form matches. String values
+// are included so JSON embedded in a string is searchable unescaped.
+function buildSearchText(rec) {
+  const parts = [rec.raw || ''];
+  if (!rec.error && rec.parsed !== null && rec.parsed !== undefined) {
+    appendSearchStrings(rec.parsed, parts);
+  }
+  return parts.map(part => part.toLowerCase().replace(/\s+/g, '')).join('\u0000');
+}
+
+function appendSearchStrings(value, parts) {
+  if (typeof value === 'string') {
+    parts.push(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) appendSearchStrings(value[i], parts);
+    return;
+  }
+  if (value && typeof value === 'object') {
+    for (const key of Object.keys(value)) appendSearchStrings(value[key], parts);
+  }
+}
+
+function applySearch(query) {
+  const q = query.toLowerCase().replace(/\s+/g, '');
+  if (!q) {
+    state.filteredIndices = state.records.map((_, i) => i);
+  } else {
+    const hits = [];
+    const records = state.records;
+    for (let i = 0; i < records.length; i++) {
+      if (records[i].searchText.includes(q)) hits.push(i);
+    }
+    state.filteredIndices = hits;
+  }
+  renderRecordList();
+  updateRecordCount();
+}
+
+// ══════════════════════════════════════════════════
+//  Record list
+// ══════════════════════════════════════════════════
+function renderRecordList() {
+  recordList.innerHTML = '';
+  state.filteredIndices.forEach(ri => {
+    const rec = state.records[ri];
+    const li = document.createElement('li');
+    li.dataset.ri = ri;
+    if (ri === state.selectedRecord) li.classList.add('selected');
+    if (rec.error) li.classList.add('has-error');
+
+    const lineSpan = document.createElement('span');
+    lineSpan.className = 'line-num';
+    lineSpan.textContent = rec.lineIndex + 1;
+
+    const preview = document.createElement('span');
+    preview.className = 'preview';
+    preview.textContent = rec.error ? '⚠ ' + rec.error : summarise(rec.parsed);
+
+    li.appendChild(lineSpan);
+    li.appendChild(preview);
+    li.addEventListener('click', () => selectRecord(ri));
+    recordList.appendChild(li);
+  });
+}
+
+function summarise(obj) {
+  if (obj === null) return 'null';
+  if (typeof obj !== 'object') return String(obj);
+  if (Array.isArray(obj)) return `[ ${obj.length} items ]`;
+  const keys = Object.keys(obj);
+  const preview = keys.slice(0, 3).map(k => `${k}: ${JSON.stringify(obj[k])}`).join(', ');
+  return `{ ${preview}${keys.length > 3 ? ', …' : ''} }`;
+}
+
+function selectRecord(ri) {
+  state.selectedRecord = ri;
+  // highlight in list
+  recordList.querySelectorAll('li').forEach(li => {
+    li.classList.toggle('selected', Number(li.dataset.ri) === ri);
+  });
+  // scroll into view
+  const sel = recordList.querySelector('li.selected');
+  if (sel) sel.scrollIntoView({ block: 'nearest' });
+
+  if (ri >= 0) {
+    $('btn-delete-record').disabled = false;
+    navIndex.value = ri + 1;
+    renderPretty();
+    renderTree();
+    loadInlineEditor();
+    updateStatusBar();
+  } else {
+    $('btn-delete-record').disabled = true;
+  }
+
+  // sync nav total
+  navTotal.textContent = state.records.length;
+}
+
+// ══════════════════════════════════════════════════
+//  Tab switching
+// ══════════════════════════════════════════════════
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    const name = tab.dataset.tab;
+    state.activeTab = name;
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
+    document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === `pane-${name}`));
+    if (name === 'pretty') renderPretty();
+    if (name === 'tree')   renderTree();
+    if (name === 'edit')   loadInlineEditor();
+  });
+});
+
+// ══════════════════════════════════════════════════
+//  Pretty JSON view
+// ══════════════════════════════════════════════════
+function renderPretty() {
+  if (state.selectedRecord < 0) { prettyJson.innerHTML = ''; return; }
+  const rec = state.records[state.selectedRecord];
+  if (rec.error) {
+    prettyJson.innerHTML = `<span style="color:var(--error)">Parse error: ${escHtml(rec.error)}\n\nRaw:\n${escHtml(rec.raw)}</span>`;
+    return;
+  }
+  prettyJson.innerHTML = syntaxHighlight(JSON.stringify(rec.parsed, null, 2));
+}
+
+function syntaxHighlight(json) {
+  return json
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(
+      /("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
+      match => {
+        let cls = 'j-number';
+        if (/^"/.test(match)) cls = /:$/.test(match) ? 'j-key' : 'j-string';
+        else if (/true|false/.test(match)) cls = 'j-bool';
+        else if (/null/.test(match)) cls = 'j-null';
+        return `<span class="${cls}">${match}</span>`;
+      }
+    );
+}
+
+$('nav-prev').addEventListener('click', () => {
+  if (state.selectedRecord > 0) selectRecord(state.selectedRecord - 1);
+});
+$('nav-next').addEventListener('click', () => {
+  if (state.selectedRecord < state.records.length - 1) selectRecord(state.selectedRecord + 1);
+});
+navIndex.addEventListener('change', () => {
+  const v = Math.max(1, Math.min(state.records.length, parseInt(navIndex.value) || 1)) - 1;
+  selectRecord(v);
+});
+
+$('btn-copy-pretty').addEventListener('click', () => {
+  if (state.selectedRecord < 0) return;
+  const rec = state.records[state.selectedRecord];
+  if (!rec.error) navigator.clipboard.writeText(JSON.stringify(rec.parsed, null, 2));
+});
+
+// ══════════════════════════════════════════════════
+//  Tree view
+// ══════════════════════════════════════════════════
+function renderTree() {
+  if (state.selectedRecord < 0) { treeContainer.innerHTML = ''; return; }
+  const rec = state.records[state.selectedRecord];
+  if (rec.error) {
+    treeContainer.innerHTML = `<span style="color:var(--error)">Parse error: ${escHtml(rec.error)}</span>`;
+    return;
+  }
+  treeContainer.innerHTML = '';
+  treeContainer.appendChild(buildTreeNode(rec.parsed, null, []));
+}
+
+function buildTreeNode(value, key, path) {
+  const wrap = document.createElement('div');
+  wrap.className = 'tree-node';
+
+  const isObj   = value !== null && typeof value === 'object' && !Array.isArray(value);
+  const isArr   = Array.isArray(value);
+  const hasKids = (isObj || isArr) && Object.keys(value).length > 0;
+
+  const row = document.createElement('div');
+  row.className = 'tree-row';
+
+  // toggle
+  if (hasKids) {
+    const tog = document.createElement('span');
+    tog.className = 'tree-toggle';
+    tog.textContent = '▾';
+    tog.addEventListener('click', () => {
+      const collapsed = children.classList.contains('collapsed');
+      children.classList.toggle('collapsed', !collapsed);
+      tog.textContent = collapsed ? '▾' : '▸';
+    });
+    row.appendChild(tog);
+  } else {
+    const sp = document.createElement('span');
+    sp.className = 'tree-spacer';
+    row.appendChild(sp);
+  }
+
+  // key
+  if (key !== null) {
+    const keySpan = document.createElement('span');
+    keySpan.className = 'tree-key';
+    keySpan.textContent = typeof key === 'number' ? `[${key}]` : `"${key}"`;
+    row.appendChild(keySpan);
+    const colon = document.createElement('span');
+    colon.className = 'tree-colon';
+    colon.textContent = ': ';
+    row.appendChild(colon);
+  }
+
+  // value
+  if (hasKids) {
+    const summary = document.createElement('span');
+    summary.className = 'tree-summary';
+    if (isArr) summary.textContent = `Array[${value.length}]`;
+    else summary.textContent = `{${Object.keys(value).join(', ').substring(0, 60)}${Object.keys(value).join(', ').length > 60 ? '…' : ''}}`;
+    row.appendChild(summary);
+  } else {
+    const valSpan = document.createElement('span');
+    valSpan.className = 'tree-value ' + typeClass(value);
+    valSpan.textContent = JSON.stringify(value);
+    valSpan.title = 'Double-click to edit';
+    attachInlineEdit(valSpan, path);
+    row.appendChild(valSpan);
+  }
+
+  wrap.appendChild(row);
+
+  if (hasKids) {
+    const children = document.createElement('div');
+    children.className = 'tree-children';
+    const entries = isArr ? value.map((v,i) => [i, v]) : Object.entries(value);
+    entries.forEach(([k, v]) => children.appendChild(buildTreeNode(v, k, [...path, k])));
+    wrap.appendChild(children);
+  }
+
+  return wrap;
+}
+
+function typeClass(v) {
+  if (v === null) return 'tree-null';
+  switch (typeof v) {
+    case 'string':  return 'tree-string';
+    case 'number':  return 'tree-number';
+    case 'boolean': return 'tree-bool';
+    default:        return '';
+  }
+}
+
+function attachInlineEdit(span, path) {
+  span.addEventListener('dblclick', () => {
+    const original = span.textContent;
+    span.contentEditable = 'true';
+    span.classList.add('editing');
+    span.focus();
+
+    // select all
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(span);
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    function commit() {
+      span.contentEditable = 'false';
+      span.classList.remove('editing');
+      const newText = span.textContent;
+      try {
+        const newVal = JSON.parse(newText);
+        setValueAtPath(state.records[state.selectedRecord].parsed, path, newVal);
+        // Sync back
+        syncRecordFromParsed(state.selectedRecord);
+        span.className = 'tree-value ' + typeClass(newVal);
+        $('tree-path').textContent = '';
+      } catch(e) {
+        span.textContent = original;
+        $('tree-path').textContent = `⚠ Invalid value: ${e.message}`;
+      }
+    }
+    function cancel() {
+      span.contentEditable = 'false';
+      span.classList.remove('editing');
+      span.textContent = original;
+    }
+
+    span.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); commit(); }
+      if (e.key === 'Escape') cancel();
+    }, { once: false });
+    span.addEventListener('blur', commit, { once: true });
+  });
+}
+
+$('tree-expand-all').addEventListener('click', () => {
+  treeContainer.querySelectorAll('.tree-children').forEach(c => c.classList.remove('collapsed'));
+  treeContainer.querySelectorAll('.tree-toggle').forEach(t => t.textContent = '▾');
+});
+$('tree-collapse-all').addEventListener('click', () => {
+  treeContainer.querySelectorAll('.tree-children').forEach(c => c.classList.add('collapsed'));
+  treeContainer.querySelectorAll('.tree-toggle').forEach(t => t.textContent = '▸');
+});
+
+// ══════════════════════════════════════════════════
+//  Inline (Edit Record) tab
+// ══════════════════════════════════════════════════
+function loadInlineEditor() {
+  if (state.selectedRecord < 0) {
+    inlineEditor.value = '';
+    setInlineStatus('No record selected', '');
+    return;
+  }
+  const rec = state.records[state.selectedRecord];
+  inlineEditor.value = rec.error
+    ? rec.raw
+    : JSON.stringify(rec.parsed, null, 2);
+  validateInline();
+}
+
+inlineEditor.addEventListener('input', validateInline);
+
+function validateInline() {
+  const text = inlineEditor.value.trim();
+  if (!text) { setInlineStatus('Empty', 'error'); return; }
+  try {
+    JSON.parse(text);
+    inlineEditor.classList.remove('has-error');
+    setInlineStatus('Valid JSON ✓', 'ok');
+  } catch(e) {
+    inlineEditor.classList.add('has-error');
+    setInlineStatus('⚠ ' + e.message, 'error');
+  }
+}
+
+function setInlineStatus(msg, cls) {
+  inlineStatus.textContent = msg;
+  inlineStatus.className = cls;
+}
+
+$('btn-apply').addEventListener('click', () => {
+  if (state.selectedRecord < 0) return;
+  const text = inlineEditor.value.trim();
+  try {
+    const parsed = JSON.parse(text);
+    const rec = state.records[state.selectedRecord];
+    rec.parsed = parsed;
+    rec.error = null;
+    syncRecordFromParsed(state.selectedRecord);
+    setInlineStatus('Saved ✓', 'ok');
+  } catch(e) {
+    setInlineStatus('Cannot apply — fix JSON errors first', 'error');
+  }
+});
+
+$('btn-format').addEventListener('click', () => {
+  const text = inlineEditor.value.trim();
+  try {
+    inlineEditor.value = JSON.stringify(JSON.parse(text), null, 2);
+    validateInline();
+  } catch(e) { /* leave as is */ }
+});
+
+$('btn-revert').addEventListener('click', () => {
+  loadInlineEditor();
+});
+
+// ══════════════════════════════════════════════════
+//  Sync helpers
+// ══════════════════════════════════════════════════
+function syncRecordFromParsed(ri) {
+  const rec = state.records[ri];
+  rec.raw = JSON.stringify(rec.parsed);
+  rec.searchText = buildSearchText(rec);
+  // update raw editor line
+  const lines = rawEditor.value.split('\n');
+  lines[rec.lineIndex] = rec.raw;
+  rawEditor.value = lines.join('\n');
+  markDirty();
+  renderRecordList();
+  if (state.activeTab === 'pretty') renderPretty();
+  if (state.activeTab === 'tree')   renderTree();
+  updateStatusBar();
+}
+
+function setValueAtPath(obj, path, value) {
+  if (path.length === 0) return;
+  let cur = obj;
+  for (let i = 0; i < path.length - 1; i++) {
+    cur = cur[path[i]];
+  }
+  cur[path[path.length - 1]] = value;
+}
+
+// ══════════════════════════════════════════════════
+//  Raw editor sync (editing raw text directly)
+// ══════════════════════════════════════════════════
+rawEditor.addEventListener('input', () => {
+  markDirty();
+  // Re-parse all lines
+  const lines = rawEditor.value.split('\n');
+  state.rawLines = lines;
+  // Update records array preserving selection
+  const prevSel = state.selectedRecord >= 0 ? state.records[state.selectedRecord]?.lineIndex : -1;
+  state.records = linesToRecords(lines);
+  applySearch($('search-box').value);
+  // Try to re-select same line
+  const newSel = state.records.findIndex(r => r.lineIndex === prevSel);
+  state.selectedRecord = newSel >= 0 ? newSel : (state.records.length > 0 ? 0 : -1);
+  renderRecordList();
+  updateStatusBar();
+});
+
+// ══════════════════════════════════════════════════
+//  Add / Delete records
+// ══════════════════════════════════════════════════
+$('btn-new-record').addEventListener('click', () => {
+  const newLine = '{}';
+  rawEditor.value += (rawEditor.value ? '\n' : '') + newLine;
+  // Trigger re-parse
+  rawEditor.dispatchEvent(new Event('input'));
+  selectRecord(state.records.length - 1);
+  // Switch to edit tab
+  document.querySelector('[data-tab="edit"]').click();
+});
+
+$('btn-delete-record').addEventListener('click', () => {
+  if (state.selectedRecord < 0) return;
+  const rec = state.records[state.selectedRecord];
+  const lines = rawEditor.value.split('\n');
+  lines.splice(rec.lineIndex, 1);
+  rawEditor.value = lines.join('\n');
+  rawEditor.dispatchEvent(new Event('input'));
+  const newSel = Math.min(state.selectedRecord, state.records.length - 1);
+  selectRecord(newSel >= 0 ? newSel : -1);
+});
+
+// ══════════════════════════════════════════════════
+//  Search
+// ══════════════════════════════════════════════════
+$('search-box').addEventListener('input', e => applySearch(e.target.value));
+
+// ══════════════════════════════════════════════════
+//  Dirty / clean
+// ══════════════════════════════════════════════════
+function markDirty() {
+  state.dirty = true;
+  $('btn-save').disabled = false;
+  document.title = `● ${state.fileName || 'JSONL Editor'}`;
+  sbFile.textContent = `● ${state.fileName || 'unsaved'}`;
+}
+function markClean() {
+  state.dirty = false;
+  document.title = state.fileName || 'JSONL Editor';
+  sbFile.textContent = state.fileName || 'JSONL Editor';
+}
+
+// ══════════════════════════════════════════════════
+//  Status bar
+// ══════════════════════════════════════════════════
+function updateStatusBar() {
+  sbLines.textContent = `${state.records.length} records`;
+  if (state.selectedRecord >= 0) {
+    const rec = state.records[state.selectedRecord];
+    sbSelected.textContent = `Line ${rec.lineIndex + 1}`;
+    sbError.textContent = rec.error ? `Parse error: ${rec.error}` : '';
+  } else {
+    sbSelected.textContent = '';
+    sbError.textContent = '';
+  }
+}
+
+function updateFileInfo() {
+  fileInfo.textContent = state.fileName || 'No file loaded';
+}
+
+function updateRecordCount() {
+  const total = state.records.length;
+  const shown = state.filteredIndices.length;
+  recordCount.textContent = shown < total
+    ? `${shown} / ${total} records`
+    : `${total} record${total !== 1 ? 's' : ''}`;
+  navTotal.textContent = total;
+}
+
+// ══════════════════════════════════════════════════
+//  Drag & Drop
+// ══════════════════════════════════════════════════
+const dropOverlay = $('drop-overlay');
+let dragCounter = 0;
+
+document.addEventListener('dragenter', e => {
+  if ([...e.dataTransfer.types].includes('Files')) {
+    dragCounter++;
+    dropOverlay.classList.add('active');
+  }
+});
+document.addEventListener('dragleave', () => {
+  dragCounter--;
+  if (dragCounter <= 0) { dragCounter = 0; dropOverlay.classList.remove('active'); }
+});
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  dragCounter = 0;
+  dropOverlay.classList.remove('active');
+  const file = e.dataTransfer.files[0];
+  if (file) loadFile(file);
+});
+
+// ══════════════════════════════════════════════════
+//  Panel resize
+// ══════════════════════════════════════════════════
+const listPanel = $('list-panel');
+const resizeHandle = $('resize-handle');
+let resizing = false, startX = 0, startW = 0;
+
+resizeHandle.addEventListener('mousedown', e => {
+  resizing = true;
+  startX = e.clientX;
+  startW = listPanel.offsetWidth;
+  resizeHandle.classList.add('dragging');
+  document.body.style.cursor = 'col-resize';
+  document.body.style.userSelect = 'none';
+});
+document.addEventListener('mousemove', e => {
+  if (!resizing) return;
+  const newW = Math.max(120, Math.min(480, startW + e.clientX - startX));
+  listPanel.style.width = newW + 'px';
+});
+document.addEventListener('mouseup', () => {
+  if (resizing) {
+    resizing = false;
+    resizeHandle.classList.remove('dragging');
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  }
+});
+
+// ══════════════════════════════════════════════════
+//  Keyboard shortcuts
+// ══════════════════════════════════════════════════
+document.addEventListener('keydown', e => {
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl && e.key === 'o') { e.preventDefault(); $('btn-open').click(); }
+  if (ctrl && e.key === 's') { e.preventDefault(); $('btn-save').click(); }
+  if (ctrl && e.key === 'ArrowDown' && state.selectedRecord < state.records.length - 1) {
+    e.preventDefault(); selectRecord(state.selectedRecord + 1);
+  }
+  if (ctrl && e.key === 'ArrowUp' && state.selectedRecord > 0) {
+    e.preventDefault(); selectRecord(state.selectedRecord - 1);
+  }
+});
+
+// ══════════════════════════════════════════════════
+//  Utilities
+// ══════════════════════════════════════════════════
+function escHtml(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+</script>
+</body>
+</html>
