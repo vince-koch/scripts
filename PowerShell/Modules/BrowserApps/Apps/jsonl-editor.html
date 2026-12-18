@@ -850,15 +850,22 @@ function buildTreeNode(value, key, path) {
   const row = document.createElement('div');
   row.className = 'tree-row';
 
+  let children = null;
+  if (hasKids) {
+    children = document.createElement('div');
+    children.className = 'tree-children';
+    const entries = isArr ? value.map((v, i) => [i, v]) : Object.entries(value);
+    entries.forEach(([k, v]) => children.appendChild(buildTreeNode(v, k, [...path, k])));
+  }
+
   // toggle
   if (hasKids) {
     const tog = document.createElement('span');
     tog.className = 'tree-toggle';
     tog.textContent = '▾';
     tog.addEventListener('click', () => {
-      const collapsed = children.classList.contains('collapsed');
-      children.classList.toggle('collapsed', !collapsed);
-      tog.textContent = collapsed ? '▾' : '▸';
+      const collapsed = children.classList.toggle('collapsed');
+      tog.textContent = collapsed ? '▸' : '▾';
     });
     row.appendChild(tog);
   } else {
@@ -896,14 +903,7 @@ function buildTreeNode(value, key, path) {
   }
 
   wrap.appendChild(row);
-
-  if (hasKids) {
-    const children = document.createElement('div');
-    children.className = 'tree-children';
-    const entries = isArr ? value.map((v,i) => [i, v]) : Object.entries(value);
-    entries.forEach(([k, v]) => children.appendChild(buildTreeNode(v, k, [...path, k])));
-    wrap.appendChild(children);
-  }
+  if (children) wrap.appendChild(children);
 
   return wrap;
 }
